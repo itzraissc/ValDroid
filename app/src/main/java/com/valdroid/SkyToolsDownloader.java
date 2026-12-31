@@ -6,7 +6,6 @@ import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -14,8 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 import kotlinx.coroutines.Deferred;
 import kotlinx.coroutines.GlobalScope;
@@ -38,6 +35,7 @@ import in.dragonbra.javasteam.steam.steamclient.SteamClient;
 import in.dragonbra.javasteam.steam.steamclient.callbackmgr.CallbackManager;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.ConnectedCallback;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.DisconnectedCallback;
+import in.dragonbra.javasteam.types.AsyncJobMultiple;
 import in.dragonbra.javasteam.types.ChunkData;
 import in.dragonbra.javasteam.types.DepotManifest;
 import in.dragonbra.javasteam.types.FileData;
@@ -112,7 +110,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
 
             SteamApps apps = steamClient.getHandler(SteamApps.class);
             SteamContent content = steamClient.getHandler(SteamContent.class);
-            Client cdn = new Client();
+            Client cdn = new Client(steamClient);
 
             // Resolve depots for the app via PICS.
             int[] depots = resolveDepots(apps);
@@ -125,7 +123,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
             }
             progress("depots: " + java.util.Arrays.toString(depots));
 
-            List<Server> servers = awaitServers(content, cdn);
+            List<Server> servers = awaitServers(content);
             if (cancelled) { message = "cancelled"; listener.onDone(message); return; }
             if (servers == null || servers.isEmpty()) {
                 message = "no CDN servers";
@@ -223,7 +221,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         } catch (Throwable ignored) {}
 
         PICSRequest req = new PICSRequest(appId, token != null ? token : 0L);
-        in.dragonbra.javasteam.types.AsyncJobMultiple.ResultSet<PICSProductInfoCallback> rs =
+        AsyncJobMultiple.ResultSet<PICSProductInfoCallback> rs =
                 apps.picsGetProductInfo(
                         Collections.singletonList(req),
                         Collections.<PICSRequest>emptyList())
@@ -246,7 +244,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         return out;
     }
 
-    private List<Server> awaitServers(SteamContent content, Client cdn) throws Exception {
+    private List<Server> awaitServers(SteamContent content) throws Exception {
         Deferred<List<Server>> deferred = content.getServersForSteamPipe(null, null, GlobalScope.INSTANCE);
         return awaitDeferred(deferred, 30000);
     }
@@ -281,7 +279,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         for (int i = 0; i < servers.size(); i++) {
             Server s = servers.get(i);
             try {
-                manifest = cdn.downloadManifestFuture(depot, requestCode, s,
+                manifest = cdn.downloadManifestFuture(depot, 0L, requestCode, s,
                         depotKey, null, cdnTokenFor(content, appId, depot, s, tokenCache))
                         .get(90, TimeUnit.SECONDS);
                 firstGood = i;
@@ -393,17 +391,6 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         return h;
     }
 
-    /** Await a Kotlin Deferred from Java without coroutine interop: poll completion, then read it. */
-    @SuppressWarnings("unchecked")
-    private static <T> T awaitDeferred(Deferred<T> d, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (!d.isCompleted()) {
-            if (System.currentTimeMillis() > deadline) throw new TimeoutException("deferred timed out");
-            Thread.sleep(40);
-        }
-        return (T) d.getCompleted();
-    }
-
     /* ---------------------------------------------------------------- ownership stub */
 
     private void writeOwnershipStub() throws Exception {
@@ -414,7 +401,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
                     + "return {\n"
                     + "  appid = " + appId + ",\n"
                     + "  owned = true,\n"
-                    + "}\n").getBytes(StandardCharsets.UTF_8));
+                    + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
     }
 
@@ -426,5 +413,16 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         while (rel.startsWith("/")) rel = rel.substring(1);
         if (rel.isEmpty() || rel.contains("../")) return null;
         return rel;
+    }
+
+    /** Await a Kotlin Deferred from Java without coroutine interop: poll completion, then read it. */
+    @SuppressWarnings("unchecked")
+    private static <T> T awaitDeferred(Deferred<T> d, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (!d.isCompleted()) {
+            if (System.currentTimeMillis() > deadline) throw new TimeoutException("deferred timed out");
+            Thread.sleep(40);
+        }
+        return (T) d.getCompleted();
     }
 }
