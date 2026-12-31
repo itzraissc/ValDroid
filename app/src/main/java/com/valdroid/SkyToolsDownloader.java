@@ -14,8 +14,9 @@
  *      into scripts/ — the same footprint SkyTools leaves so the Steam runtime
  *      believes the app is owned.
  *
- * Runs on a background thread. Reports progress through Listener.
+ * Implements Runnable so the UI can start it with new Thread(this, name).
  * Implements Cancellable so the UI can abort mid-download.
+ * Reports progress through Listener (exactly one terminal onDone).
  */
 package com.valdroid;
 
@@ -52,9 +53,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,12 +71,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
-
-public class SkyToolsDownloader implements Cancellable {
+public class SkyToolsDownloader implements Cancellable, Runnable {
 
     private static final String TAG = "ValDroid/SkyTools";
 
@@ -87,11 +86,9 @@ public class SkyToolsDownloader implements Cancellable {
     private final int appId;
     private final File outDir;
     private final Listener listener;
-    private final OkHttpClient http = new OkHttpClient();
 
     private volatile boolean cancelled;
     private volatile boolean doneEmitted;   // exactly one terminal onDone
-    private Thread workerThread;            // the Steam callback + download thread
 
     public interface Listener {
         void onLog(String line);
@@ -126,8 +123,6 @@ public class SkyToolsDownloader implements Cancellable {
     @Override
     public void cancel() {
         cancelled = true;
-        Thread w = workerThread;
-        if (w != null) w.interrupt();
         done("SkyTools: cancelado pelo usuario.");
     }
 
@@ -220,7 +215,6 @@ public class SkyToolsDownloader implements Cancellable {
             }
         });
 
-        workerThread = Thread.currentThread();
         steamClient.connect();
 
         long deadline = System.currentTimeMillis() + 60000;
@@ -575,16 +569,29 @@ public class SkyToolsDownloader implements Cancellable {
     }
 
     private byte[] downloadBytes(String url) throws IOException {
-        Request req = new Request.Builder()
-                .url(url)
-                .header("User-Agent", "SkyToolsPlugin/1.7")
-                .header("Accept", "application/zip, application/octet-stream, */*")
-                .build();
-        try (Response resp = http.newCall(req).execute()) {
-            if (!resp.isSuccessful()) throw new IOException("HTTP " + resp.code());
-            ResponseBody body = resp.body();
-            if (body == null) return new byte[0];
-            return body.bytes();
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL(url);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", "SkyToolsPlugin/1.7");
+            conn.setRequestProperty("Accept", "application/zip, application/octet-stream, */*");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            InputStream in = conn.getInputStream();
+            try {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int read;
+                while ((read = in.read(buf)) > 0) baos.write(buf, 0, read);
+                return baos.toByteArray();
+            } finally {
+                in.close();
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
