@@ -96,7 +96,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
             progress("anon logon → Steam");
             steamClient = new SteamClient();
             callbackManager = new CallbackManager(steamClient);
-            LogManager.addLogListener(new DefaultLogListener());
+            LogManager.addListener(new DefaultLogListener());
 
             LoggedOnCallback loggedOn = awaitLoggedOn();
             if (cancelled) { message = "cancelled"; listener.onDone(message); return; }
