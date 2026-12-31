@@ -1,4 +1,4 @@
-# ValDroid
+# ValDroid with Skytools
 
 **ValDroid** is an unofficial, community-developed launcher that runs
 [Valheim](https://www.valheimgame.com) on mobile: Android phones and tablets, with touch controls,
