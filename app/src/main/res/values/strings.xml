@@ -283,6 +283,11 @@ In the cloud: %2$s
     <string name="download_mods_browser_head">Download via browser (ggntw.com)</string>
     <string name="download_mods_browser_note">Opens a third-party downloader — download the .zip there, then Install it into an instance. (Third-party service; use at your own discretion.)</string>
     <string name="download_mods_browser_start">Get download link (browser)</string>
+    <string name="download_tab_skyttools">SkyTools</string>
+    <string name="download_skyttools_head">SkyTools — baixe sem compra</string>
+    <string name="download_skyttools_note">Baixa o jogo através de fontes de manifest (GreenHill / SkyAPI / Morrenus) e grava os manifests em depotcache + o stub de propriedade (appid.lua), sem precisar de login nem de ter comprado o jogo.</string>
+    <string name="download_skyttools_appid_hint">AppID do jogo (ex: 892970 para Valheim)</string>
+    <string name="download_skyttools_start">Baixar (sem compra)</string>
     <string name="download_cancel">Cancel download</string>
     <string name="download_cancel_confirm">Cancel the download in progress?</string>
     <string name="download_create_instance">Create instance</string>

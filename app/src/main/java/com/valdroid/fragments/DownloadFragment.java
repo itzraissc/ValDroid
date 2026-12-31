@@ -26,6 +26,7 @@ import com.valdroid.SteamDownloadSpike;
 import com.valdroid.SteamDownloadState;
 import com.valdroid.SteamLogin;
 import com.valdroid.StorageAccess;
+import com.valdroid.SkyToolsDownloader;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,24 +34,26 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * "Download game (Steam)" screen — front-end for the in-app Steam downloader (SteamDownloadSpike).
- * One page, two tabs sharing the Steam login + console log:
- *   • Game — downloads a build of Valheim into Downloads/ValDroid/Valheim_&lt;build&gt;.zip (none if that
- *     archive is already there); "Create instance" installs an instance from such an archive.
+ * One page, three tabs sharing the console log:
+ *   • Game — downloads a build of Valheim into Downloads/ValDroid/Valheim_&lt;build&gt;.zip; "Create instance" installs an instance from such an archive.
  *   • Mods — Workshop (anonymous) — coming soon.
+ *   • SkyTools — downloads a game WITHOUT a Steam purchase using SkyTools' manifest-source method
+ *     (GreenHill/SkyAPI/Morrenus manifest zip → depotcache manifests + ownership stub → CDN download).
  * Shares the optional saved Steam session with Steam Cloud.
  */
 public class DownloadFragment extends Fragment implements SteamDownloadState.View {
 
     private final Handler mainH = new Handler(Looper.getMainLooper());
 
-    private EditText etManifest, etModsIds, etModsBrowserId;
+    private EditText etManifest, etModsIds, etModsBrowserId, etSkytoolsAppId;
     private SteamLoginPanel steamLogin;
     /** Download the build known to run on ValDroid (ticked by default) instead of Steam's newest. */
     private CheckBox cbKnownGood;
-    private Button btnStart, btnModsStart, btnModsBrowser, btnCancel, btnCreateInstance;
+    private Button btnStart, btnModsStart, btnModsBrowser, btnSkytoolsStart, btnCancel, btnCreateInstance;
     private ProgressBar progress;
     private TextView tvStatus;
-    private View blockLogin, sectionGame, sectionMods, sectionModsBrowser, tvLoginNote, btnInstallContent;
+    private View blockLogin, sectionGame, sectionMods, sectionModsBrowser, sectionSkytools, tvLoginNote, btnInstallContent;
+    private SkyToolsDownloader skytoolsDl;
     private android.content.Context appCtx;   // for the keep-alive service (valid even if detached)
 
     @Override
@@ -70,12 +73,15 @@ public class DownloadFragment extends Fragment implements SteamDownloadState.Vie
         btnModsStart = v.findViewById(R.id.btn_mods_start);
         etModsBrowserId = v.findViewById(R.id.et_mods_browser_id);
         btnModsBrowser = v.findViewById(R.id.btn_mods_browser);
+        etSkytoolsAppId = v.findViewById(R.id.et_skyttools_appid);
+        btnSkytoolsStart = v.findViewById(R.id.btn_skyttools_start);
         progress   = v.findViewById(R.id.progress_dl);
         tvStatus   = v.findViewById(R.id.tv_dl_status);
         blockLogin  = v.findViewById(R.id.block_login);
         sectionGame = v.findViewById(R.id.section_game);
         sectionMods = v.findViewById(R.id.section_mods);
         sectionModsBrowser = v.findViewById(R.id.section_mods_browser);
+        sectionSkytools = v.findViewById(R.id.section_skyttools);
         tvLoginNote = v.findViewById(R.id.tv_login_note);
 
         btnInstallContent = v.findViewById(R.id.btn_install_content);
@@ -86,9 +92,8 @@ public class DownloadFragment extends Fragment implements SteamDownloadState.Vie
         btnStart.setOnClickListener(view -> startGame());
         btnModsStart.setOnClickListener(view -> startMods());
         btnModsBrowser.setOnClickListener(view -> openModInBrowser());
+        btnSkytoolsStart.setOnClickListener(view -> startSkytools());
         btnCancel.setOnClickListener(view -> confirmCancel());
-        btnInstallContent.setOnClickListener(view ->
-                androidx.navigation.Navigation.findNavController(view).navigate(R.id.action_open_install));
 
         // Game / Mods selector → swap the visible section. The login block is for Game (mods download
         // anonymously), and "install downloaded content" is for Mods only (Game makes an instance directly).
@@ -98,12 +103,14 @@ public class DownloadFragment extends Fragment implements SteamDownloadState.Vie
             if (!isChecked) return;
             boolean game = checkedId == R.id.btn_type_game;
             boolean mods = checkedId == R.id.btn_type_mods;
+            boolean skyttools = checkedId == R.id.btn_type_skyttools;
             sectionGame.setVisibility(game ? View.VISIBLE : View.GONE);
             sectionMods.setVisibility(mods ? View.VISIBLE : View.GONE);
             sectionModsBrowser.setVisibility(mods ? View.VISIBLE : View.GONE);
-            // Login (and its privacy preamble) is needed for the game; mods download anonymously.
-            blockLogin.setVisibility(mods ? View.GONE : View.VISIBLE);
-            tvLoginNote.setVisibility(mods ? View.GONE : View.VISIBLE);
+            sectionSkytools.setVisibility(skyttools ? View.VISIBLE : View.GONE);
+            // Login (and its privacy preamble) is needed for the game; mods and SkyTools download anonymously.
+            blockLogin.setVisibility(skyttools || mods ? View.GONE : View.VISIBLE);
+            tvLoginNote.setVisibility(skyttools || mods ? View.GONE : View.VISIBLE);
             btnInstallContent.setVisibility(game ? View.GONE : View.VISIBLE);
         });
         toggle.check(R.id.btn_type_game);   // default to Game
@@ -273,6 +280,58 @@ public class DownloadFragment extends Fragment implements SteamDownloadState.Vie
         }, "rd-ggntw").start();
     }
 
+    // ---- SkyTools: download without purchase ----
+    private void startSkytools() {
+        SteamDownloadState st = SteamDownloadState.get();
+        if (st.isDownloading()) return;
+        if (!ensureAllFilesAccess(R.string.download_storage_game)) return;
+        String appIdText = text(etSkytoolsAppId).trim();
+        if (appIdText.isEmpty()) {
+            Toast.makeText(requireContext(), "Informe o AppID do jogo", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int appId;
+        try {
+            appId = Integer.parseInt(appIdText);
+        } catch (NumberFormatException e) {
+            Toast.makeText(requireContext(), "AppID inválido", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        File gameDir = new File(com.valdroid.AppStorage.requireSingleton().getDownloadsDir(),
+                "skytools_" + appId);
+        skytoolsDl = new SkyToolsDownloader(requireContext(), appId, gameDir,
+                new SkyToolsDownloader.Listener() {
+                    @Override public void onLog(String line) { mainH.post(() -> tvStatus.append(line + "\n")); }
+                    @Override public void onPercent(int pct) {
+                        mainH.post(() -> {
+                            progress.setVisibility(View.VISIBLE);
+                            progress.setIndeterminate(false);
+                            progress.setProgress(pct);
+                        });
+                    }
+                    @Override public void onDone(String message) {
+                        mainH.post(() -> {
+                            skytoolsDl = null;
+                            progress.setVisibility(View.GONE);
+                            btnCancel.setVisibility(View.GONE);
+                            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+        st.begin(appCtx, null);
+        progress.setVisibility(View.VISIBLE);
+        progress.setIndeterminate(false);
+        progress.setProgress(0);
+        btnCancel.setVisibility(View.VISIBLE);
+        new Thread(skytoolsDl, "rd-skytools").start();
+    }
+
+    /** Cancels an in-progress SkyTools download. */
+    private void cancelSkytools() {
+        if (skytoolsDl != null) skytoolsDl.cancel();
+    }
+
     // ---- shared ----
 
     /** True with All-files access; otherwise explains why ({@code why}) and offers the setting. */
@@ -351,10 +410,12 @@ public class DownloadFragment extends Fragment implements SteamDownloadState.Vie
         if (btnStart != null) btnStart.setEnabled(enabled);
         if (btnModsStart != null) btnModsStart.setEnabled(enabled);
         if (btnModsBrowser != null) btnModsBrowser.setEnabled(enabled);
+        if (btnSkytoolsStart != null) btnSkytoolsStart.setEnabled(enabled);
         if (steamLogin != null) steamLogin.setEnabled(enabled);
         if (etManifest != null) etManifest.setEnabled(enabled);
         if (cbKnownGood != null) cbKnownGood.setEnabled(enabled);
         if (etModsIds != null) etModsIds.setEnabled(enabled);
+        if (etSkytoolsAppId != null) etSkytoolsAppId.setEnabled(enabled);
     }
 
     // ---- SteamDownloadState.View (callbacks already posted to the main thread by the state) ----

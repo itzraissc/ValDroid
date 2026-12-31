@@ -51,6 +51,14 @@
                 android:layout_weight="1"
                 android:layout_height="wrap_content"
                 android:text="@string/download_tab_mods" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_type_skyttools"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:text="@string/download_tab_skyttools" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
         <!-- ============ shared Steam login (Game + DLC) ============ -->
@@ -148,6 +156,46 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/download_mods_start" />
+        </LinearLayout>
+
+        <!-- ============ SKYTOOLS (download without purchase) ============ -->
+        <LinearLayout
+            android:id="@+id/section_skyttools"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/download_skyttools_head"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:layout_marginBottom="4dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/download_skyttools_note"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:layout_marginBottom="8dp" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/download_skyttools_appid_hint"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/et_skyttools_appid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="number" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <Button
+                android:id="@+id/btn_skyttools_start"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/download_skyttools_start" />
         </LinearLayout>
 
         <!-- ============ shared progress + console log ============ -->
