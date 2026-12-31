@@ -41,6 +41,7 @@ import in.dragonbra.javasteam.steam.cdn.ChunkData;
 import in.dragonbra.javasteam.steam.client.SteamUser;
 import in.dragonbra.javasteam.steam.client.SteamApps;
 import in.dragonbra.javasteam.steam.client.SteamContent;
+import in.dragonbra.javasteam.steam.client.GlobalScope;
 import in.dragonbra.javasteam.callback.steamapps.DepotKeyCallback;
 import in.dragonbra.javasteam.callback.steamapps.PICSTokensCallback;
 import in.dragonbra.javasteam.callback.steamapps.PICSProductInfoCallback;
@@ -53,6 +54,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -249,9 +251,7 @@ public class SkyToolsDownloader implements Cancellable {
 
         // --- CDN servers (rotate on transient failures) ---
         List<Server> servers = awaitFuture(
-                content.getServersForSteamPipe(null, null,
-                        in.dragonbra.javasteam.steam.client.GlobalScope.INSTANCE),
-                30000);
+                content.getServersForSteamPipe(null, null, GlobalScope.INSTANCE), 30000);
         if (servers == null || servers.isEmpty()) {
             log("SkyTools: nenhum servidor CDN disponível.");
             return false;
@@ -282,7 +282,7 @@ public class SkyToolsDownloader implements Cancellable {
 
             long requestCode = awaitFuture(
                     content.getManifestRequestCode(depot, appId, manifestGid, "public", null,
-                            in.dragonbra.javasteam.steam.client.GlobalScope.INSTANCE), 30000);
+                            GlobalScope.INSTANCE), 30000);
 
             DepotManifest manifest = null;
             Exception lastErr = null;
@@ -341,7 +341,7 @@ public class SkyToolsDownloader implements Cancellable {
                 File parent = out.getParentFile();
                 if (parent != null) parent.mkdirs();
 
-                try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(out, "rw")) {
+                try (RandomAccessFile raf = new RandomAccessFile(out, "rw")) {
                     if (f.getTotalSize() > 0) raf.setLength(f.getTotalSize());
                     for (ChunkData chunk : f.getChunks()) {
                         if (cancelled) break;
@@ -490,8 +490,7 @@ public class SkyToolsDownloader implements Cancellable {
         String token = null;
         try {
             CDNAuthToken tok = awaitFuture(
-                    content.getCDNAuthToken(appId, depot, host,
-                            in.dragonbra.javasteam.steam.client.GlobalScope.INSTANCE), 15000);
+                    content.getCDNAuthToken(appId, depot, host, GlobalScope.INSTANCE), 15000);
             if (tok != null && tok.getResult() == EResult.OK) token = tok.getToken();
         } catch (Throwable ignored) {
             // public content usually does not need a token
@@ -502,29 +501,28 @@ public class SkyToolsDownloader implements Cancellable {
 
     @SuppressWarnings("unchecked")
     private static <T> T awaitFuture(Object deferred, long timeoutMs) throws Exception {
-        // JavaSteam async calls return either a CompletableFuture-like with .get(timeout,unit)
-        // or need .toFuture() first. We handle both shapes defensively.
+        // JavaSteam async calls return a Deferred with .isCompleted() and .get(timeout, unit).
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (true) {
-            boolean done = false;
+            boolean done;
             try {
-                java.lang.reflect.Method mGet = deferred.getClass().getMethod("isCompleted");
-                Object isDone = mGet.invoke(deferred);
+                java.lang.reflect.Method mIsCompleted = deferred.getClass().getMethod("isCompleted");
+                Object isDone = mIsCompleted.invoke(deferred);
                 done = isDone instanceof Boolean && (Boolean) isDone;
             } catch (Throwable ignored) {
-                // no isCompleted() — assume it's already a future we can .get() on
                 done = true;
             }
             if (done) break;
             if (System.currentTimeMillis() > deadline) throw new TimeoutException("future timed out");
             Thread.sleep(40);
         }
-        // Try direct .get(timeout, unit)
+        long remaining = deadline - System.currentTimeMillis();
+        if (remaining <= 0) remaining = 1;
         try {
-            java.lang.reflect.Method mGet = deferred.getClass().getMethod("get", long.class, java.util.concurrent.TimeUnit.class);
-            return (T) mGet.invoke(deferred, timeoutMs - (System.currentTimeMillis() - (deadline - timeoutMs)), TimeUnit.MILLISECONDS);
+            java.lang.reflect.Method mGet = deferred.getClass().getMethod("get", long.class,
+                    java.util.concurrent.TimeUnit.class);
+            return (T) mGet.invoke(deferred, remaining, TimeUnit.MILLISECONDS);
         } catch (Throwable ignored) {}
-        // Fallback: .get() no args
         java.lang.reflect.Method mGet0 = deferred.getClass().getMethod("get");
         return (T) mGet0.invoke(deferred);
     }
