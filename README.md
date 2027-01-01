@@ -31,11 +31,31 @@ emulation. The box64 engine that ValDroid started with is still there as a fallb
 > Steam download. The real app sends your password only to Steam and never stores it.
 > Repacked launchers are not supported.
 
-Get ValDroid only from the [Releases page](https://github.com/udarmolota/ValDroid/releases). Since
+Get ValDroid only from the [Releases page](https://github.com/itzraissc/ValDroid/releases). Since
 0.1.4 it is signed with my own key. Certificate fingerprint (SHA-256):
 
 ```
 F8:5A:43:7A:50:90:FB:84:B9:EB:2A:4C:BF:F5:AB:C0:7E:4D:3B:A2:D5:C4:BE:02:59:63:6F:3A:62:4E:D2:C6
+```
+
+### SkyTools anonymous downloader
+
+ValDroid includes the SkyTools/luatools/dollintools anonymous game acquisition method integrated via
+JavaSteam SteamPipe:
+
+- **anon logon** to Steam (no purchase required)
+- **PICS product info** resolves depot IDs for the target app
+- **depot decryption key** for public depots
+- **CDN rotation + retry** downloads manifest and chunks from Steam CDN
+- **manifest files** written to `depotcache/` so Steam believes the app is owned
+- **`appid.lua` ownership stub** written to `scripts/`
+
+This lets you download depot content anonymously from Steam's public CDN.
+
+```
+[!NOTE]
+This feature is provided for educational purposes. Respect Steam's Terms of Service and only download
+content you are legally entitled to access.
 ```
 
 You can check it in apps like MT Manager or App Manager. The real ValDroid also installs over itself

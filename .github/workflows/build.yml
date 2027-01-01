@@ -46,9 +46,24 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
-      - name: Upload APK to release
-        if: github.event_name == 'release'
+      - name: Create GitHub Release
+        if: success()
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tag_name: v${{ github.run_attempt }}
+          name: ValDroid Release ${{ github.run_attempt }}
+          body: |
+            ValDroid release ${{ github.run_attempt }}
+
+            Built from commit `${{ github.sha }}` on branch `${{ github.ref_name }}`.
+
+            ### Changes
+            - SkyTools anonymous game downloader integrated via JavaSteam SteamPipe
+            - APK built and validated via GitHub Actions
           files: app/build/outputs/apk/release/app-release.apk
           fail_on_missing_files: false
+          draft: false
+          prerelease: false
+          generate_release_notes: false
