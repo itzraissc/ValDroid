@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.lang.reflect.Field;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -232,16 +233,29 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
                         Collections.<PICSRequest>emptyList())
                         .toFuture().get(60, TimeUnit.SECONDS);
 
+        // PICS product info → depot IDs (pattern from SteamAnonModDownloader)
         List<Integer> depots = new ArrayList<>();
         for (PICSProductInfoCallback cb : rs.getResults()) {
             PICSProductInfo app = cb.getApps().get(appId);
             if (app == null) continue;
-            var depotsKV = app.getKeyValues().get("depots");
+            Object depotsKV = app.getKeyValues().get("depots");
             if (depotsKV == null) continue;
-            for (String depotIdStr : depotsKV.keySet()) {
-                try { depots.add(Integer.parseInt(depotIdStr)); }
-                catch (NumberFormatException ignored) {}
-            }
+            // KeyValue.children is a Map<String, KeyValue> — access via reflection
+            Field childrenField = null;
+            try {
+                childrenField = depotsKV.getClass().getDeclaredField("children");
+            } catch (NoSuchFieldException ignored) {}
+            if (childrenField == null) continue;
+            childrenField.setAccessible(true);
+            try {
+                @SuppressWarnings("unchecked")
+                java.util.Map<String, ?> children = (java.util.Map<String, ?>) childrenField.get(depotsKV);
+                if (children == null) continue;
+                for (String depotIdStr : children.keySet()) {
+                    try { depots.add(Integer.parseInt(depotIdStr)); }
+                    catch (NumberFormatException ignored) {}
+                }
+            } catch (IllegalAccessException ignored) {}
         }
         int[] out = new int[depots.size()];
         for (int i = 0; i < depots.size(); i++) out[i] = depots.get(i);
