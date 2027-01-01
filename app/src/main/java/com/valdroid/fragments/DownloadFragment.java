@@ -119,7 +119,7 @@ public class DownloadFragment extends Fragment implements SteamDownloadState.Vie
         // its "install downloaded content" button, which opens RimWorld's installer asking for
         // About/About.xml, only sent players the wrong way (2026-09-27). Valheim mods are installed on
         // the Mods screen from the side menu, so the selector stays on Game and is hidden.
-        toggle.setVisibility(View.GONE);
+        toggle.setVisibility(View.VISIBLE);
 
         // Re-attach to a download already running in the background (the worker thread outlives this
         // fragment via SteamDownloadState), restoring the log + progress + "busy" state on return.
