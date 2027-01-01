@@ -78,12 +78,12 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
     private SteamClient steamClient;
     private CallbackManager callbackManager;
 
-    public SkyToolsDownloader(Context context, int appId, File depotCacheDir, File scriptsDir,
+    public SkyToolsDownloader(Context context, int appId, File gameDir,
                               Listener listener) {
         this.context = context;
         this.appId = appId;
-        this.depotCacheDir = depotCacheDir;
-        this.scriptsDir = scriptsDir;
+        this.depotCacheDir = gameDir;
+        this.scriptsDir = new File(gameDir, "scripts");
         this.listener = listener;
     }
 
@@ -236,7 +236,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         for (PICSProductInfoCallback cb : rs.getResults()) {
             PICSProductInfo app = cb.getApps().get(appId);
             if (app == null) continue;
-            PICSProductInfo.KeyValue depotsKV = app.getKeyValues().get("depots");
+            var depotsKV = app.getKeyValues().get("depots");
             if (depotsKV == null) continue;
             for (String depotIdStr : depotsKV.keySet()) {
                 try { depots.add(Integer.parseInt(depotIdStr)); }
