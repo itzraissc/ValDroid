@@ -100,13 +100,19 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
 
             LoggedOnCallback loggedOn = awaitLoggedOn();
             if (cancelled) { message = "cancelled"; listener.onDone(message); return; }
+            if (loggedOn == null) {
+                message = "anon logon failed: disconnected";
+                progress("✗ " + message);
+                listener.onDone(message);
+                return;
+            }
             if (loggedOn.getResult() != EResult.OK) {
                 message = "anon logon failed: " + loggedOn.getResult();
                 progress("✗ " + message);
                 listener.onDone(message);
                 return;
             }
-            progress("anon logon OK (steamid " + loggedOn.getSteamId() + ")");
+            progress("anon logon OK");
 
             SteamApps apps = steamClient.getHandler(SteamApps.class);
             SteamContent content = steamClient.getHandler(SteamContent.class);
@@ -182,6 +188,7 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
 
     private LoggedOnCallback awaitLoggedOn() throws Exception {
         final LoggedOnCallback[] result = new LoggedOnCallback[1];
+        final boolean[] disconnected = new boolean[1];
 
         callbackManager.subscribe(ConnectedCallback.class, cb -> {
             SteamUser user = steamClient.getHandler(SteamUser.class);
@@ -191,21 +198,19 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
             result[0] = cb;
         });
         callbackManager.subscribe(DisconnectedCallback.class, cb -> {
-            if (result[0] == null) {
-                result[0] = new LoggedOnCallback(EResult.Fail, null, 0L);
-            }
+            disconnected[0] = true;
         });
 
         steamClient.connect();
         long deadline = System.currentTimeMillis() + 60000;
-        while (result[0] == null && running()) {
+        while (result[0] == null && running() && !disconnected[0]) {
             callbackManager.runWaitCallbacks(200);
             if (System.currentTimeMillis() > deadline) {
                 steamClient.disconnect();
                 throw new TimeoutException("anon logon timed out");
             }
         }
-        return result[0];
+        return result[0]; // null if disconnected before logon → handled in run()
     }
 
     /* ---------------------------------------------------------------- depots */
@@ -231,11 +236,10 @@ public class SkyToolsDownloader implements Runnable, Cancellable {
         for (PICSProductInfoCallback cb : rs.getResults()) {
             PICSProductInfo app = cb.getApps().get(appId);
             if (app == null) continue;
-            Map<String, PICSProductInfo.KeyValue> depotsMap =
-                    app.getKeyValues().get("depots");
-            if (depotsMap == null) continue;
-            for (Map.Entry<String, PICSProductInfo.KeyValue> e : depotsMap.entrySet()) {
-                try { depots.add(Integer.parseInt(e.getKey())); }
+            PICSProductInfo.KeyValue depotsKV = app.getKeyValues().get("depots");
+            if (depotsKV == null) continue;
+            for (String depotIdStr : depotsKV.keySet()) {
+                try { depots.add(Integer.parseInt(depotIdStr)); }
                 catch (NumberFormatException ignored) {}
             }
         }
